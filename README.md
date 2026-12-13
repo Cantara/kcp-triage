@@ -55,3 +55,7 @@ just sites       # List all triaged sites
 ```
 
 See `CLAUDE.md` for full conventions, `skills/` for agent-consumable workflow guides, and `just --list` for all available recipes.
+
+## Licence
+
+Apache License 2.0, by Stig Lau and Thor Henning Hetland. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
