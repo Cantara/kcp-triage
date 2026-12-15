@@ -7,45 +7,16 @@ import YAML from "yaml";
 
 /**
  * End-to-end run of the pipeline with no network beyond a local Bun.serve and no API key:
- * the dispatcher module is replaced by a stub that feeds canned model text through the
- * real `parse` callback of each step, so the generated-file handling is exercised exactly
- * as in a real run.
+ * the Anthropic SDK is replaced by a stub (tests/helpers/stub-model.ts) that feeds canned
+ * model text through the real dispatcher and the real `parse` callback of each step, so the
+ * generated-file handling is exercised exactly as in a real run.
  *
  * Regression: a real run's step 5 returned an api entry whose `path` was an endpoint
  * ("GET /api/v1/devices"). That aborted the run before the manifest, the report and the
  * triage log were written.
  */
 
-let projectJson = "";
-
-mock.module("../src/orchestration/dispatcher.js", () => ({
-	Dispatcher: class {
-		async dispatch<T>(opts: { system: string; parse: (raw: string) => T }) {
-			let raw: string;
-			if (opts.system.includes("website content classifier")) {
-				raw = JSON.stringify({
-					primaryCategory: "saas",
-					secondaryCategories: [],
-					confidence: 0.9,
-					topics: ["devices"],
-					techStack: [],
-					reasoning: "stub",
-				});
-			} else if (opts.system.includes("web service analyst")) {
-				raw = JSON.stringify({
-					narrative: "A stub site.",
-					apiEndpoints: ["GET /api/v1/devices"],
-					authentication: null,
-					keyCapabilities: [],
-					interactionModel: "api-first",
-				});
-			} else {
-				raw = projectJson;
-			}
-			return { data: opts.parse(raw), model: "stub-model", durationMs: 1, tokenUsage: { input: 10, output: 20 } };
-		}
-	},
-}));
+import { stub } from "./helpers/stub-model.js";
 
 const { runPipeline } = await import("../src/commands/run.js");
 
@@ -82,7 +53,8 @@ async function runWith(project: unknown): Promise<{ dir: string; logs: string }>
 			requestTimeoutMs: 5000,
 		}),
 	);
-	projectJson = JSON.stringify(project);
+	stub.reset();
+	stub.answers.generate = [JSON.stringify(project)];
 
 	const lines: string[] = [];
 	const capture = (...args: unknown[]) => {

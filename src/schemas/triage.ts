@@ -194,7 +194,9 @@ export const TriageReportSchema = z.object({
 	warnings: z
 		.array(z.string())
 		.optional()
-		.describe("Generated entries that were renamed or skipped because the model supplied an unusable name or path"),
+		.describe(
+			"What was repaired, replaced, skipped or retried because a model answer was not usable as given: each line names the field, the original value and the replacement",
+		),
 	orchestrationMeta: z.object({
 		orchestratorModel: z.string(),
 		delegatedTasks: z.array(
@@ -202,7 +204,15 @@ export const TriageReportSchema = z.object({
 				task: z.string(),
 				model: z.string(),
 				durationMs: z.number(),
-				tokenUsage: z.object({ input: z.number(), output: z.number() }),
+				tokenUsage: z
+					.object({ input: z.number(), output: z.number() })
+					.describe("Tokens of all attempts of the step together"),
+				attempts: z
+					.number()
+					.int()
+					.positive()
+					.optional()
+					.describe("Model calls made for the step: 1, or 2 when the first answer was unusable and the step was retried"),
 			}),
 		),
 	}),

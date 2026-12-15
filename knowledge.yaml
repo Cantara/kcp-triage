@@ -109,7 +109,7 @@ units:
       ]
     content_hash:
       algorithm: sha256
-      value: "2d05c89f2c1dd0888dc579fbb9d6c8fa268e34087deafa5968cd1e722515952e"
+      value: "754e32aeb0efb991448e5113982936d70e583da6315601afc5c9c86aa6a1adcc"
 
   # The procedural plane (KCP §4.3a, RFC-0028): kcp-triage's nine agent skills declared
   # as governed procedures rather than files that happen to describe procedures.

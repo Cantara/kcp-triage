@@ -10,7 +10,7 @@ import { crawlSite } from "../crawlers/site-crawler.js";
 import { generateKcpManifest } from "../generators/kcp-manifest.js";
 import { appendTriageLog } from "../generators/triage-log.js";
 import { OrchestratorConfigSchema } from "../orchestration/config.js";
-import { Dispatcher } from "../orchestration/dispatcher.js";
+import { Dispatcher, type TaskResult } from "../orchestration/dispatcher.js";
 import type { TriageReport } from "../schemas/index.js";
 
 interface RunOpts {
@@ -26,6 +26,28 @@ function resolveContainedPath(baseDir: string, relativeTarget: string): string {
 		throw new Error(`Unsafe generated file path outside target directory: ${relativeTarget}`);
 	}
 	return resolvedTarget;
+}
+
+/**
+ * After a model step: its model and token counts, then what had to be repaired. Returns
+ * the lines that belong in the report's warnings.
+ */
+function reportModelStep(task: string, outputDir: string, result: TaskResult<unknown> & { warnings: string[] }): string[] {
+	const attempts = result.attempts > 1 ? `, ${result.attempts} attempts` : "";
+	console.log(
+		chalk.dim(`    ${result.model}: ${result.tokenUsage.input} input / ${result.tokenUsage.output} output tokens${attempts}`),
+	);
+	const warnings = [
+		...result.rawAnswerFiles.map(
+			(file) =>
+				`${task}: a model answer could not be used and the step was retried; that answer is kept in ${relative(outputDir, file).split(sep).join("/")}`,
+		),
+		...result.warnings.map((w) => (task === "project-generation" ? w : `${task}: ${w}`)),
+	];
+	for (const warning of warnings) {
+		console.warn(`  ${chalk.yellow("⚠")} ${warning}`);
+	}
+	return warnings;
 }
 
 export async function runPipeline(configPath: string, opts: RunOpts): Promise<void> {
@@ -55,7 +77,9 @@ export async function runPipeline(configPath: string, opts: RunOpts): Promise<vo
 		process.exit(1);
 	}
 
-	const dispatcher = new Dispatcher(config);
+	// A model answer that cannot be used is kept in raw/ before the run fails.
+	const dispatcher = new Dispatcher(config, { rawDir: join(outputDir, "raw") });
+	const warnings: string[] = [];
 
 	// ── Step 1: Crawl ────────────────────────────────────────────
 	const crawlSpinner = ora("Crawling site…").start();
@@ -72,6 +96,7 @@ export async function runPipeline(configPath: string, opts: RunOpts): Promise<vo
 	classifySpinner.succeed(
 		`Classified as ${chalk.green(classification.data.primaryCategory)} (${Math.round(classification.data.confidence * 100)}%)`,
 	);
+	warnings.push(...reportModelStep("content-classification", outputDir, classification));
 
 	// ── Step 3: Security audit (deterministic) ───────────────────
 	const secSpinner = ora("Auditing security headers…").start();
@@ -82,6 +107,7 @@ export async function runPipeline(configPath: string, opts: RunOpts): Promise<vo
 	const synthSpinner = ora("Synthesising site profile…").start();
 	const synthesis = await synthesizeSite(crawlResult, classification.data, security, dispatcher, config.routing);
 	synthSpinner.succeed(`Synthesis complete: ${synthesis.data.interactionModel}`);
+	warnings.push(...reportModelStep("site-synthesis", outputDir, synthesis));
 
 	// ── Step 5: Generate site project ───────────────────────────────────
 	const genSpinner = ora("Generating site project…").start();
@@ -90,9 +116,7 @@ export async function runPipeline(configPath: string, opts: RunOpts): Promise<vo
 		dispatcher, config.routing,
 	);
 	genSpinner.succeed("Site project generated");
-	for (const warning of project.warnings) {
-		console.warn(`  ${chalk.yellow("⚠")} ${warning}`);
-	}
+	warnings.push(...reportModelStep("project-generation", outputDir, project));
 
 	// Write project files (validate all generated paths before touching disk; preserve operator-owned captures/ and scripts/)
 	const skillsDir = resolveContainedPath(outputDir, "skills");
@@ -146,7 +170,7 @@ export async function runPipeline(configPath: string, opts: RunOpts): Promise<vo
 		security,
 		synthesis: synthesis.data,
 		generatedAt: new Date().toISOString(),
-		...(project.warnings.length > 0 ? { warnings: project.warnings } : {}),
+		...(warnings.length > 0 ? { warnings } : {}),
 		orchestrationMeta: {
 			orchestratorModel: "claude-code (opus)",
 			delegatedTasks: [
@@ -155,18 +179,21 @@ export async function runPipeline(configPath: string, opts: RunOpts): Promise<vo
 					model: classification.model,
 					durationMs: classification.durationMs,
 					tokenUsage: classification.tokenUsage,
+					attempts: classification.attempts,
 				},
 				{
 					task: "site-synthesis",
 					model: synthesis.model,
 					durationMs: synthesis.durationMs,
 					tokenUsage: synthesis.tokenUsage,
+					attempts: synthesis.attempts,
 				},
 				{
 					task: "project-generation",
 					model: project.model,
 					durationMs: project.durationMs,
 					tokenUsage: project.tokenUsage,
+					attempts: project.attempts,
 				},
 			],
 		},
