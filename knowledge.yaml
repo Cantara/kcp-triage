@@ -61,7 +61,7 @@ units:
       ]
     content_hash:
       algorithm: sha256
-      value: "7b066d1a31ff44445410284481f836b9a3858ad7eaedd7e30e1a04b8d83a1dc2"
+      value: "d491ac2970bd8655f9854f421f559b5225595b66829340392dca2f2af4dd46f1"
 
   - id: claude-context
     path: CLAUDE.md
