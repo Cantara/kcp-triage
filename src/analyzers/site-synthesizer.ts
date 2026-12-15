@@ -1,5 +1,5 @@
 import type { TaskRouting } from "../orchestration/config.js";
-import type { Dispatcher, TaskResult } from "../orchestration/dispatcher.js";
+import type { Dispatcher } from "../orchestration/dispatcher.js";
 import type {
 	ContentClassification,
 	CrawlResult,
@@ -7,6 +7,8 @@ import type {
 	SiteSynthesis,
 } from "../schemas/index.js";
 import { SiteSynthesisSchema } from "../schemas/index.js";
+import type { WithWarnings } from "./content-classifier.js";
+import { parseJsonObject, repairEnum, repairOptionalString, repairStringArray } from "./model-output.js";
 
 const SYSTEM_PROMPT = `You are a web service analyst. Given crawl data, content classification, and security audit results for a website, produce a structured synthesis for an AI agent that needs to understand and interact with this site.
 
@@ -21,13 +23,35 @@ Respond ONLY with a JSON object matching this schema:
 
 No markdown fences. No preamble. Just the JSON object.`;
 
+/**
+ * Parse the model's step 4 output, repairing what is invalid but recoverable (see
+ * model-output.ts for the rules). An interaction model that is not in the list becomes
+ * "unknown". A missing narrative is not repaired: there is nothing honest to put there.
+ */
+export function parseSynthesis(raw: string): { synthesis: SiteSynthesis; warnings: string[] } {
+	const warnings: string[] = [];
+	const obj = parseJsonObject(raw, warnings);
+	obj.apiEndpoints = repairStringArray(obj.apiEndpoints, "apiEndpoints", warnings);
+	obj.keyCapabilities = repairStringArray(obj.keyCapabilities, "keyCapabilities", warnings);
+	// LLM may return null for optional fields — coerce to undefined
+	obj.authentication = repairOptionalString(obj.authentication, "authentication", warnings);
+	obj.interactionModel = repairEnum(
+		obj.interactionModel,
+		SiteSynthesisSchema.shape.interactionModel.options,
+		"unknown",
+		"interactionModel",
+		warnings,
+	);
+	return { synthesis: SiteSynthesisSchema.parse(obj), warnings };
+}
+
 export async function synthesizeSite(
 	crawl: CrawlResult,
 	classification: ContentClassification,
 	security: SecurityAudit,
 	dispatcher: Dispatcher,
 	routing: TaskRouting,
-): Promise<TaskResult<SiteSynthesis>> {
+): Promise<WithWarnings<SiteSynthesis>> {
 	const input = {
 		domain: crawl.site.domain,
 		title: crawl.site.title,
@@ -52,15 +76,12 @@ export async function synthesizeSite(
 		})),
 	};
 
-	return dispatcher.dispatch({
+	const result = await dispatcher.dispatch({
+		step: "site-synthesis",
 		tier: routing.synthesize,
 		system: SYSTEM_PROMPT,
 		prompt: JSON.stringify(input, null, 2),
-		parse: (raw) => {
-			const obj = JSON.parse(raw);
-			// LLM may return null for optional fields — coerce to undefined
-			if (obj.authentication === null) obj.authentication = undefined;
-			return SiteSynthesisSchema.parse(obj);
-		},
+		parse: parseSynthesis,
 	});
+	return { ...result, data: result.data.synthesis, warnings: result.data.warnings };
 }

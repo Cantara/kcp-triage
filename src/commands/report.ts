@@ -100,7 +100,7 @@ function renderSummary(r: TriageReport): void {
 	for (const t of meta.delegatedTasks) {
 		console.log(
 			chalk.dim(
-				`  └─ ${t.task}: ${t.model} (${t.durationMs}ms, ${t.tokenUsage.input + t.tokenUsage.output} tokens)`,
+				`  └─ ${t.task}: ${t.model} (${t.durationMs}ms, ${t.tokenUsage.input} input / ${t.tokenUsage.output} output tokens${t.attempts && t.attempts > 1 ? `, ${t.attempts} attempts` : ""})`,
 			),
 		);
 	}
@@ -184,7 +184,7 @@ function renderMarkdown(r: TriageReport): string {
 		"",
 		...r.orchestrationMeta.delegatedTasks.map(
 			(t) =>
-				`- **${t.task}**: ${t.model} (${t.durationMs}ms, ${t.tokenUsage.input + t.tokenUsage.output} tokens)`,
+				`- **${t.task}**: ${t.model} (${t.durationMs}ms, ${t.tokenUsage.input} input / ${t.tokenUsage.output} output tokens${t.attempts && t.attempts > 1 ? `, ${t.attempts} attempts` : ""})`,
 		),
 	];
 	return lines.join("\n");

@@ -6,4 +6,4 @@ export {
 	OrchestratorConfigSchema,
 	type TaskRouting,
 } from "./config.js";
-export { Dispatcher, type TaskResult } from "./dispatcher.js";
+export { Dispatcher, type DispatcherOptions, ModelStepError, type TaskResult } from "./dispatcher.js";
