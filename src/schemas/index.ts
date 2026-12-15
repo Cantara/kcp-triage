@@ -11,6 +11,8 @@ export {
 	CrawlPageSchema,
 	type CrawlResult,
 	CrawlResultSchema,
+	SAFE_API_PATH_REGEX,
+	SAFE_SLUG_REGEX,
 	type SecurityAudit,
 	SecurityAuditSchema,
 	SecurityHeaderCheckSchema,

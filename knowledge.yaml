@@ -61,7 +61,7 @@ units:
       ]
     content_hash:
       algorithm: sha256
-      value: "7b066d1a31ff44445410284481f836b9a3858ad7eaedd7e30e1a04b8d83a1dc2"
+      value: "d491ac2970bd8655f9854f421f559b5225595b66829340392dca2f2af4dd46f1"
 
   - id: claude-context
     path: CLAUDE.md
@@ -109,7 +109,7 @@ units:
       ]
     content_hash:
       algorithm: sha256
-      value: "296baaaf97f6e76f4dbb85cfeb3250bb711f8bf03cf68d425f15c0314fd7242c"
+      value: "2d05c89f2c1dd0888dc579fbb9d6c8fa268e34087deafa5968cd1e722515952e"
 
   # The procedural plane (KCP §4.3a, RFC-0028): kcp-triage's nine agent skills declared
   # as governed procedures rather than files that happen to describe procedures.

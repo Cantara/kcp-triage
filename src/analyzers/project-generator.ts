@@ -7,7 +7,7 @@ import type {
 	SiteProject,
 	SiteSynthesis,
 } from "../schemas/index.js";
-import { SiteProjectSchema } from "../schemas/index.js";
+import { SAFE_API_PATH_REGEX, SAFE_SLUG_REGEX, SiteProjectSchema } from "../schemas/index.js";
 
 const SYSTEM_PROMPT = `You are a site documentation generator for the KCP (Knowledge Context Protocol) system. Given triage data about a website — crawl results, content classification, security audit, and synthesis — generate a set of project files that will orient an LLM agent to work with this site effectively.
 
@@ -21,8 +21,8 @@ Respond ONLY with a JSON object matching this schema:
   "claudeMd": string (Markdown — site orientation for LLM: identity, interaction model, allowed ops, navigation, APIs summary, tech stack, rate limits, skills list),
   "readmeMd": string (Markdown — human-readable project card, 5-15 lines),
   "sitemapMd": string (Markdown — site sections, URL patterns, navigation flows),
-  "skills": [{"name": string, "content": string}] (site-specific skill files — only include skills relevant to this site type),
-  "apis": [{"name": string, "path": string, "content": string, "confidence": "verified"|"inferred"|"rumor"}] (API inventory — empty array if no APIs found),
+  "skills": [{"name": string, "content": string}] (site-specific skill files — only include skills relevant to this site type; "name" is a filename slug such as "order-flow": letters, digits and hyphens only, no spaces or slashes),
+  "apis": [{"name": string, "path": string, "content": string, "confidence": "verified"|"inferred"|"rumor"}] (API inventory — empty array if no APIs found; "name" is a filename slug such as "products-api"; "path" is the FILE the entry is written to, always "apis/<name>.md" — never an endpoint, HTTP method or URL; endpoints, methods and parameters belong in "content"),
   "unknowns": string | null (suspected but unverified features/APIs with evidence and verification steps — null if none)
 }
 
@@ -56,6 +56,112 @@ Guidelines for unknowns:
 
 No markdown fences around the JSON. No preamble. Just the JSON object.`;
 
+/** Step 5 result: the validated project plus what had to be repaired or dropped to get there. */
+export type GeneratedSiteProject = TaskResult<SiteProject> & { warnings: string[] };
+
+const MAX_SLUG_LENGTH = 80;
+
+/**
+ * Reduce a model-supplied name to a safe filename slug, or "" when nothing usable is left.
+ * A name that is already a safe slug of reasonable length is returned unchanged.
+ */
+export function toSafeSlug(value: unknown): string {
+	if (typeof value !== "string") return "";
+	if (value.length <= MAX_SLUG_LENGTH && SAFE_SLUG_REGEX.test(value)) return value;
+	const slug = value
+		.normalize("NFKD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.replace(/[^a-zA-Z0-9._-]+/g, "-")
+		.replace(/^[^a-zA-Z0-9]+/, "")
+		.slice(0, MAX_SLUG_LENGTH)
+		.replace(/[-._]+$/, "");
+	return SAFE_SLUG_REGEX.test(slug) ? slug : "";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Parse the model's step 5 output.
+ *
+ * Names and paths in it become filenames and manifest entries, and the model does not
+ * reliably follow the naming rules (a real run returned an endpoint, "GET /api/v1/devices",
+ * as an api entry's `path`). One such entry must not throw away the whole generation —
+ * and the paid call behind it — so entries are repaired here, before schema validation:
+ * a safe filename is derived from the entry's name, and an entry with no usable name or
+ * content, or one that would overwrite an earlier entry, is skipped. Every repair and
+ * skip is returned as a warning. The strict schema still has the last word.
+ */
+export function parseSiteProject(raw: string): { project: SiteProject; warnings: string[] } {
+	// Strip markdown fences if present
+	const stripped = raw
+		.replace(/^```(?:json)?\s*/m, "")
+		.replace(/\s*```\s*$/m, "")
+		.trim();
+	const obj = JSON.parse(stripped);
+	const warnings: string[] = [];
+	// LLM may return null for optional fields — coerce to undefined
+	if (obj.unknowns === null) obj.unknowns = undefined;
+
+	const skills: unknown[] = [];
+	const skillNames = new Set<string>();
+	for (const [i, skill] of (Array.isArray(obj.skills) ? obj.skills : []).entries()) {
+		const given = isRecord(skill) ? skill.name : undefined;
+		const name = toSafeSlug(given);
+		if (!isRecord(skill) || name === "" || typeof skill.content !== "string") {
+			warnings.push(`Skipped skill #${i + 1} (${JSON.stringify(given)}): no usable name or content`);
+			continue;
+		}
+		if (skillNames.has(name)) {
+			warnings.push(`Skipped skill #${i + 1} (${JSON.stringify(given)}): skills/${name}.md is already taken`);
+			continue;
+		}
+		if (name !== given) {
+			warnings.push(
+				`Skill ${JSON.stringify(given)} is not a safe filename; written as skills/${name}.md (CLAUDE.md may still list the old name)`,
+			);
+		}
+		skillNames.add(name);
+		skills.push({ ...skill, name });
+	}
+	obj.skills = skills;
+
+	const apis: unknown[] = [];
+	const apiNames = new Set<string>();
+	const apiPaths = new Set<string>();
+	for (const [i, api] of (Array.isArray(obj.apis) ? obj.apis : []).entries()) {
+		const given = isRecord(api) ? api.name : undefined;
+		const name = toSafeSlug(given);
+		if (!isRecord(api) || name === "" || typeof api.content !== "string") {
+			warnings.push(`Skipped API #${i + 1} (${JSON.stringify(given)}): no usable name or content`);
+			continue;
+		}
+		// A path that already is a file inside apis/ is kept; anything else (an endpoint,
+		// a URL, an absolute or escaping path) is replaced by a file named after the entry.
+		const givenPathIsFile = typeof api.path === "string" && SAFE_API_PATH_REGEX.test(api.path);
+		const path: string = givenPathIsFile ? (api.path as string) : `apis/${name}.md`;
+		if (apiNames.has(name) || apiPaths.has(path)) {
+			warnings.push(`Skipped API #${i + 1} (${JSON.stringify(given)}): its name or file ${path} is already taken`);
+			continue;
+		}
+		if (name !== given) {
+			warnings.push(`API ${JSON.stringify(given)} is not a safe name; renamed to ${JSON.stringify(name)}`);
+		}
+		if (!givenPathIsFile) {
+			warnings.push(
+				`API ${JSON.stringify(name)}: path ${JSON.stringify(api.path)} is not a file path inside apis/; written as ${path}`,
+			);
+		}
+		apiNames.add(name);
+		apiPaths.add(path);
+		apis.push({ ...api, name, path });
+	}
+	obj.apis = apis;
+
+	return { project: SiteProjectSchema.parse(obj), warnings };
+}
+
 export async function generateSiteProject(
 	crawl: CrawlResult,
 	classification: ContentClassification,
@@ -63,7 +169,7 @@ export async function generateSiteProject(
 	synthesis: SiteSynthesis,
 	dispatcher: Dispatcher,
 	routing: TaskRouting,
-): Promise<TaskResult<SiteProject>> {
+): Promise<GeneratedSiteProject> {
 	const input = {
 		domain: crawl.site.domain,
 		url: crawl.site.url,
@@ -112,24 +218,12 @@ export async function generateSiteProject(
 		},
 	};
 
-	return dispatcher.dispatch({
+	const result = await dispatcher.dispatch({
 		tier: routing.generate,
 		system: SYSTEM_PROMPT,
 		prompt: JSON.stringify(input, null, 2),
 		maxTokens: 32768,
-		parse: (raw) => {
-			// Strip markdown fences if present
-			const stripped = raw
-				.replace(/^```(?:json)?\s*/m, "")
-				.replace(/\s*```\s*$/m, "")
-				.trim();
-			const obj = JSON.parse(stripped);
-			// LLM may return null for optional fields — coerce to undefined
-			if (obj.unknowns === null) obj.unknowns = undefined;
-			// Ensure arrays exist
-			if (!Array.isArray(obj.skills)) obj.skills = [];
-			if (!Array.isArray(obj.apis)) obj.apis = [];
-			return SiteProjectSchema.parse(obj);
-		},
+		parse: parseSiteProject,
 	});
+	return { ...result, data: result.data.project, warnings: result.data.warnings };
 }

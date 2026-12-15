@@ -90,6 +90,9 @@ export async function runPipeline(configPath: string, opts: RunOpts): Promise<vo
 		dispatcher, config.routing,
 	);
 	genSpinner.succeed("Site project generated");
+	for (const warning of project.warnings) {
+		console.warn(`  ${chalk.yellow("⚠")} ${warning}`);
+	}
 
 	// Write project files (validate all generated paths before touching disk; preserve operator-owned captures/ and scripts/)
 	const skillsDir = resolveContainedPath(outputDir, "skills");
@@ -143,6 +146,7 @@ export async function runPipeline(configPath: string, opts: RunOpts): Promise<vo
 		security,
 		synthesis: synthesis.data,
 		generatedAt: new Date().toISOString(),
+		...(project.warnings.length > 0 ? { warnings: project.warnings } : {}),
 		orchestrationMeta: {
 			orchestratorModel: "claude-code (opus)",
 			delegatedTasks: [

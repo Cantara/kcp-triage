@@ -87,6 +87,14 @@ function renderSummary(r: TriageReport): void {
 		console.log();
 	}
 
+	if (r.warnings && r.warnings.length > 0) {
+		console.log(chalk.yellow("  Generation warnings:"));
+		for (const w of r.warnings) {
+			console.log(`    ${chalk.yellow("⚠")} ${w}`);
+		}
+		console.log();
+	}
+
 	const meta = r.orchestrationMeta;
 	console.log(chalk.dim(`  Orchestrator: ${meta.orchestratorModel}`));
 	for (const t of meta.delegatedTasks) {
@@ -167,6 +175,9 @@ function renderMarkdown(r: TriageReport): string {
 			.slice(0, 10)
 			.map((p) => `- [${p.title ?? p.url}](${p.url}) — ${p.statusCode}`),
 		"",
+		...(r.warnings && r.warnings.length > 0
+			? ["## Generation Warnings", "", ...r.warnings.map((w) => `- ${w}`), ""]
+			: []),
 		"## Orchestration",
 		"",
 		`Orchestrator: ${r.orchestrationMeta.orchestratorModel}`,

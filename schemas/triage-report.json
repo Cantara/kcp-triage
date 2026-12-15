@@ -10,6 +10,11 @@
     "classification": { "$ref": "content-classification.json" },
     "security": { "$ref": "security-audit.json" },
     "generatedAt": { "type": "string", "format": "date-time" },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Generated entries that were renamed or skipped because the model supplied an unusable name or path"
+    },
     "orchestrationMeta": {
       "type": "object",
       "required": ["orchestratorModel", "delegatedTasks"],
