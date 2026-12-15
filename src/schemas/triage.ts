@@ -106,8 +106,8 @@ export const SiteProjectFileSchema = z.object({
 	content: z.string().describe("File content"),
 });
 
-const SAFE_SLUG_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
-const SAFE_API_PATH_REGEX = /^apis\/[a-zA-Z0-9][a-zA-Z0-9._-]*\.md$/;
+export const SAFE_SLUG_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+export const SAFE_API_PATH_REGEX = /^apis\/[a-zA-Z0-9][a-zA-Z0-9._-]*\.md$/;
 
 export const ApiEntrySchema = z.object({
 	name: z.string().regex(SAFE_SLUG_REGEX, "API name must be a safe slug without path separators"),
@@ -191,6 +191,10 @@ export const TriageReportSchema = z.object({
 	security: SecurityAuditSchema,
 	synthesis: SiteSynthesisSchema,
 	generatedAt: z.string().datetime(),
+	warnings: z
+		.array(z.string())
+		.optional()
+		.describe("Generated entries that were renamed or skipped because the model supplied an unusable name or path"),
 	orchestrationMeta: z.object({
 		orchestratorModel: z.string(),
 		delegatedTasks: z.array(

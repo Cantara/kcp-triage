@@ -83,7 +83,7 @@ export async function appendTriageLog(
 			pagesCrawled: report.crawl.pages.length,
 		},
 		learnings: [],
-		problems: [],
+		problems: report.warnings ?? [],
 		followUp: [],
 	};
 
